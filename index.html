@@ -260,6 +260,51 @@ tfoot{font-weight:600;background:var(--soft)}
 @media(max-width:380px){#ppyField label{font-size:11px}}
 #output{align-self:start}
 @media(min-width:760px){#plot{min-height:236px}}
+/* Worked solutions */
+#steps{overflow:hidden;scroll-margin-top:12px}
+#steps summary{min-height:72px;gap:16px}
+#steps .title{line-height:1.25}
+#steps math{font-family:"Cambria Math","STIX Two Math","Latin Modern Math",math;letter-spacing:normal;font-weight:normal;line-height:normal;white-space:nowrap;color:inherit}
+#formula math{font-size:19px}
+#formula{color:var(--muted);min-width:0}
+#steps[open] summary{background:var(--paper)}
+#math{display:block;padding:0;min-width:0;border:0;overflow-wrap:normal}
+#math .work{display:grid;grid-template-columns:minmax(240px,30%) minmax(0,1fr);align-items:center;gap:28px;padding:20px 28px;border-top:1px solid var(--line);break-inside:avoid}
+#math .context{position:relative;padding-left:45px;min-width:0}
+#math .ordinal{position:absolute;top:-3px;left:0;display:grid;place-items:center;background:var(--hover);color:var(--rust);width:32px;height:32px;border-radius:50%;font-size:14px;font-weight:650}
+#math h3{font-size:16px;font-weight:650;letter-spacing:-.25px;line-height:1.4;margin:0}
+#math p{font-size:14px;line-height:1.48;margin:5px 0 0;color:var(--muted);overflow-wrap:anywhere}
+#math .chain{display:flex;align-items:center;flex-wrap:wrap;min-width:0;gap:9px 8px;overflow-x:auto;overflow-y:hidden;padding:9px 0;scrollbar-width:thin}
+#math .mathpart{flex:none;display:flex;align-items:center;width:max-content;max-width:none}
+#math math{font-size:21px}
+#math .answerpart{color:var(--rust)}
+#math .keyStep{background:color-mix(in srgb,var(--paper),var(--hover) 30%)}
+#math .keyStep .ordinal{background:#b84618;color:white}
+#math .keyStep h3{color:var(--rust)}
+#math .keyStep .answerpart math{font-size:22px}
+#math .precision{border-top:1px solid var(--line);font-size:13px;background:var(--soft);margin:0;padding:14px 28px}
+@media(max-width:1000px){
+ #math .work{grid-template-columns:230px minmax(0,1fr);padding:20px;gap:16px}
+ #math math,#math .keyStep .answerpart math{font-size:20px}
+ #math .context{padding-left:39px}
+ #math .ordinal{width:28px;height:28px}
+ #math .chain{gap:10px 8px}
+}
+@media(max-width:759px){
+ #steps summary{min-height:56px;padding:17px;gap:8px}
+ #math .work{grid-template-columns:minmax(0,1fr);padding:19px 17px;gap:10px}
+ #math .context{padding-left:37px}
+ #math h3{font-size:15px}
+ #math p{font-size:13px}
+ #math .precision{padding:13px 17px;font-size:12px}
+ #math .chain{gap:10px 7px}
+ #math math,#math .keyStep .answerpart math{font-size:19px}
+}
+@media print{
+ #math .work{padding:12px;grid-template-columns:30% 1fr}
+ #math math{font-size:17px}
+ #steps{overflow:visible}
+}
 </style>
 </head>
 <body>
@@ -355,6 +400,113 @@ function number(id,label){
  if(!Number.isFinite(v))fail('Enter a smaller '+label+'.',id);
  return v;
 }
+// Each expression carries both its symbolic form and its numerical substitution.
+function worksheet(){
+ const box=$('math'),preview=$('formula');
+ box.replaceChildren();preview.replaceChildren();
+ const esc=t=>String(t).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+ const tag=(t,s)=>'<'+t+'>'+s+'</'+t+'>';
+ const op=s=>tag('mo',s),group=s=>tag('mrow',s);
+ const symbol=s=>s.length===1?tag('mi',esc(s)):'<mi mathvariant="normal">'+esc(s)+'</mi>';
+ const wrap=s=>'<math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mstyle displaystyle="true" scriptlevel="0">'+group(s)+'</mstyle></math>';
+ const pair=(a,b=a,rounded=false)=>[a,b,rounded];
+ const fixed=s=>pair(s);
+ const literal=n=>fixed(tag('mn',esc(n)));
+ const one=literal(1);
+ const decimal=new Intl.NumberFormat('en-PH',{maximumFractionDigits:8});
+ function numeric(x){
+  const abs=Math.abs(x);
+  const text=abs&&abs<1e-8?abs.toExponential(5):decimal.format(abs);
+  let body;
+  if(text.includes('e')){
+   const [mantissa,exponent]=text.split('e');
+   body=tag('mn',mantissa)+op('×')+tag('msup',tag('mn','10')+group((+exponent<0?op('−'):'')+tag('mn',Math.abs(+exponent))));
+  }else body=tag('mn',text);
+  return group((x<0?op('−'):'')+body);
+ }
+ const rounded=x=>Math.abs(x-Number(decimal.format(x).replaceAll(',','')))>1e-13*Math.max(1,Math.abs(x));
+ const variable=(name,x)=>pair(symbol(name),numeric(x),rounded(x));
+ const amount=(name,x)=>{
+  const y=x==null||Math.abs(x)<.01?x:Number(x.toFixed(2));
+  return pair(symbol(name),numeric(y),Math.abs(x-y)>1e-9||rounded(y));
+ };
+ const indexed=(a,b,x)=>pair(tag('msub',symbol(a)+(typeof b==='number'?tag('mn',b):symbol(b))),numeric(x),rounded(x));
+ const amountIndex=(a,b,x)=>{const m=amount(a,x);return pair(indexed(a,b,x)[0],m[1],m[2])};
+ const compose=(fn,...args)=>pair(fn(...args.map(x=>x[0])),fn(...args.map(x=>x[1])),args.some(x=>x[2]));
+ const combine=sign=>(...xs)=>compose((...a)=>group(a.join(op(sign))),...xs);
+ const mul=combine('×'),add=combine('+'),sub=combine('−');
+ const neg=a=>compose(x=>group(op('−')+x),a);
+ const frac=(a,b)=>compose((x,y)=>tag('mfrac',group(x)+group(y)),a,b);
+ const par=a=>compose(x=>group(op('(')+x+op(')')),a);
+ const pow=(a,b)=>compose((x,y)=>tag('msup',group(x)+group(y)),a,b);
+ const root=(a,b)=>compose((x,y)=>tag('mroot',group(x)+group(y)),a,b);
+ const ln=a=>compose(x=>group('<mi mathvariant="normal">ln</mi>'+op('⁡')+x),par(a));
+ const plusRate=(a,x)=>x<0?pair(add(one,a)[0],sub(one,fixed(numeric(-x)))[1],a[2]):add(one,a);
+ const factor=(a,x,n)=>pow(par(plusRate(a,x)),n);
+ const side=(v,kind)=>{
+  if(kind==='money')return tag('mtext',esc(money(v)));
+  if(kind==='rate')return tag('mtext',esc(pct(v)));
+  return numeric(v);
+ };
+ const approx=(x,kind)=>{
+  if(kind==='money')return Math.abs(x-Number(x.toFixed(2)))>1e-9;
+  if(kind==='rate')return Math.abs(x*100-Number((x*100).toFixed(6)))>1e-11;
+  return rounded(x);
+ };
+ const relation=(sign,rhs)=>op(sign)+'<mspace width="0.35em"/>'+rhs;
+ const caption=(lhs,expression)=>{preview.innerHTML=wrap(lhs[0]+op('=')+expression[0])};
+ let count=0;
+ function line(title,description,lhs,expr,x,kind='',focus=false){
+  const row=document.createElement('section'),intro=document.createElement('div'),titleNode=document.createElement('h3'),note=document.createElement('p'),num=document.createElement('span');
+  row.className='work'+(focus?' keyStep':'');
+  intro.className='context';num.className='ordinal';num.textContent=String(++count);
+  titleNode.textContent=title;note.textContent=description;
+  intro.append(num,titleNode);if(description)intro.append(note);
+  const chain=document.createElement('div');chain.className='chain';
+  const part=(content,answer=false)=>{
+   const node=document.createElement('span');node.className='mathpart'+(answer?' answerpart':'');
+   node.innerHTML=wrap(content);chain.append(node);
+  };
+  const result=side(x,kind);
+  if(expr){
+   part(lhs[0]+op('=')+expr[0]);
+   if(expr[0]!==expr[1])part(relation(expr[2]?'≈':'=',expr[1]));
+   part(relation(approx(x,kind)||expr[2]?'≈':'=',result),true);
+   if(focus)caption(lhs,expr);
+  }else part(lhs[0]+op(approx(x,kind)?'≈':'=')+result,true);
+  row.append(intro,chain);box.append(row);
+ }
+ function done(){
+  const note=document.createElement('p');note.className='precision';
+  note.textContent='The calculator uses unrounded values. The symbol ≈ marks an approximate value.';
+  box.append(note);
+  if($('steps').open)requestAnimationFrame(fitEquations);
+ }
+ return {line,done,caption,variable,amount,amountIndex,indexed,literal,frac,add,sub,mul,par,pow,root,ln,neg,one,factor,plusRate};
+}
+// Keep each fraction or radical intact. Long results can move to a fresh line.
+function fitEquations(){
+ if(!$('steps').open)return;
+ for(const chain of $('math').querySelectorAll('.chain')){
+  const available=chain.clientWidth-4;
+  if(available<=0)continue;
+  const parts=Array.from(chain.children);
+  for(const node of parts)node.firstElementChild.style.removeProperty('font-size');
+  const widths=parts.map(node=>node.getBoundingClientRect().width);
+  const gap=parseFloat(getComputedStyle(chain).columnGap);
+  const span=widths.reduce((a,b)=>a+b,0);
+  const scale=(available-gap*(parts.length-1))/span;
+  parts.forEach((node,j)=>{
+   const math=node.firstElementChild;
+   const size=parseFloat(getComputedStyle(math).fontSize);
+   const ratio=Math.min(1,available/widths[j],scale>=.86?scale:1);
+   if(ratio<1)math.style.fontSize=Math.max(14,Math.floor(size*ratio))+'px';
+  });
+ }
+}
+$('steps').addEventListener('toggle',fitEquations);
+window.addEventListener('resize',fitEquations,{passive:true});
+
 function positive(id,label){
  const x=number(id,label);
  if(x<=0)fail('Enter a '+label+' greater than zero.',id);
@@ -490,43 +642,58 @@ function details(){
  $('rounding').textContent='Calculations use unrounded values. '+(direct?'':'Equity is paid upfront. ')+'Fees are excluded.';
  const tr=totals.insertRow();
  for(const val of ['Total',money(total),money(P),money(interest),money(0)])tr.insertCell().textContent=val;
- let step=0;
- const explain=(key,val)=>{
-  const line=document.createElement('p'),b=document.createElement('b');
-  b.textContent=++step+'. '+key;line.append(b,val);box.append(line);
- };
- $('formula').textContent=eq?'Equity = Price − Principal':solveRate?'r = I ÷ (P × t)':flat?'A = (P + I) ÷ n':structure==='annuity'?'A = Pi ÷ [1 − (1 + i)⁻ⁿ]':structure==='equal_principal'?'Principal per term = P ÷ n':'Final payment = P + Pi';
- const span=unit==='full'?'one full term':fmt(mult)+(unit==='month'?' months':' years');
- explain('Count payments','n = '+fmt(n)+' payments at '+fmt(p)+' per year. Duration = '+fmt(n)+' ÷ '+fmt(p)+' ≈ '+fmt(years)+' years.');
+ const {line,done,variable:v,amount,amountIndex,indexed,literal,frac,add:sum,sub,mul,par,neg,one,factor}=worksheet();
+ const principal=amount('P',P),cash=amount('C',price),equity=amount('E',E),e=v('e',share);
+ const N=v('n',n),freq=v('p',p),R=v('r',rate),periodic=v('i',i),I=amount('I',interest),A=amount('A',first),T=amount('T',total);
+ const time=v('t',mult),term=number('term','loan term'),termUnit=value('termUnit');
+ const countExpr=termUnit==='terms'?null:termUnit==='years'?mul(freq,v('t',years)):frac(mul(freq,v('M',term)),literal(12));
+ line('Count the payments',fmt(p)+' payments per year over '+fmt(years)+(years===1?' year.':' years.'),N,countExpr,n);
+ const timeNote=unit==='full'?'The rate covers the full term.':'Use '+fmt(mult)+(unit==='month'?' months':' years')+' for this rate.';
+ const rateDenominator=unit==='full'?principal:mul(principal,time);
+ const flatInterest=unit==='full'?mul(principal,R):mul(principal,R,time);
+ const levelDenom=sub(one,factor(periodic,i,neg(N)));
+ const balloon=structure==='io_balloon',level=structure==='annuity';
+ const firstPayment=(level||flat)?A:amountIndex('A',1,first);
+ if(!flat)line('Find the rate per payment','Divide the annual nominal rate by the payment frequency.',periodic,frac(R,freq),i,'rate');
  if(reverse){
-  const factor=firstFactor(structure,i,n);
-  const relation=structure==='annuity'&&i?'i ÷ [1 − (1 + i)^(−n)]':structure==='io_balloon'?(n===1?'1 + i':'i'):structure==='annuity'?'1 ÷ n':'1 ÷ n + i';
-  explain('Find the payment per unit borrowed','i = '+pct(i)+' per payment period. The first payment factor is '+relation+' ≈ '+fmt(factor)+'.');
-  explain('Find the principal','P = '+money(quote)+' ÷ '+fmt(factor)+' ≈ '+money(P));
+  const f=firstFactor(structure,i,n),F=v('f',f);
+  let expression;
+  if(flat)expression=frac(sum(one,unit==='full'?R:mul(R,time)),N);
+  else if(level)expression=i?frac(periodic,levelDenom):frac(one,N);
+  else if(balloon)expression=n===1?sum(one,periodic):periodic;
+  else expression=sum(frac(one,N),periodic);
+  line('Find the first payment factor','This is the first payment for each unit borrowed.'+(flat?' '+timeNote:''),F,expression,f);
+  line('Recover the loan principal','Divide the known first payment by its factor.',principal,frac(firstPayment,F),P,'money');
  }
- if(eq){
-  if(known==='other'&&usePct)explain('Find the down payment',money(price)+' × '+pct(share)+' = '+money(E));
-  else if(known!=='other')explain('Find the down payment',money(price)+' − '+money(P)+' = '+money(E));
-  explain('Express equity as a rate',money(E)+' ÷ '+money(price)+' × 100 ≈ '+pct(share));
-  if(known==='other')explain('Find the principal',money(price)+' − '+money(E)+' = '+money(P));
- }else if(!direct){
-  explain('Find the down payment',usePct?money(price)+' × '+pct(share)+' = '+money(E):money(E)+' ÷ '+money(price)+' ≈ '+pct(share)+' of the cash price.');
-  explain('Find the principal',money(price)+' − '+money(E)+' = '+money(P));
- }else explain('Identify the principal','The amount borrowed is '+money(P)+'.');
+ if(!direct){
+  if(eq&&known!=='other')line('Find the equity amount','Subtract the amount financed from the cash price.',equity,sub(cash,principal),E,'money',u==='amount');
+  else if(usePct)line('Calculate the down payment','Multiply the cash price by the equity rate.',equity,mul(cash,e),E,'money',u==='amount');
+  if(u==='percent'||!usePct&&u!=='amount')line('Find the equity rate','Express the down payment as a percentage of the cash price.',e,frac(equity,cash),share,'rate',u==='percent');
+  if(!eq||known==='other')line('Find the loan principal','Deduct the upfront equity from the cash price.',principal,sub(cash,equity),P,'money');
+ }else line('Identify the loan principal','Use the amount borrowed before interest.',principal,null,P,'money');
  if(flat){
   if(solveRate){
-   explain('Find total interest',given==='interest'?'I = '+money(interest):'I = '+money(quote)+(given==='installment'?' × '+fmt(n):'')+' − '+money(P)+' ≈ '+money(interest));
-   explain('Solve for the '+units[unit].toLowerCase()+' add-on rate','r = '+money(interest)+' ÷ ('+money(P)+' × '+fmt(mult)+') ≈ '+pct(rate)+' for each rate period.');
-  }else explain('Calculate flat interest','For '+span+', I = '+money(P)+' × '+pct(rate)+' × '+fmt(mult)+' ≈ '+money(interest)+'.');
-  explain('Divide the repayment evenly','A = ('+money(P)+' + '+money(interest)+') ÷ '+fmt(n)+' ≈ '+money(first));
+   const intExpr=given==='interest'?null:sub(given==='installment'?mul(A,N):T,principal);
+   line('Find the total interest',given==='interest'?'Use the given finance charge.':'Subtract the principal from the total repayments.',I,intExpr,interest,'money');
+   line('Find the '+units[unit].toLowerCase()+' add-on rate',timeNote,R,frac(I,rateDenominator),rate,'rate',true);
+  }else line('Calculate add-on interest','Apply the rate to the original principal. '+timeNote,I,flatInterest,interest,'money');
+  line('Find the regular payment','Spread principal and interest over all payments.',A,frac(sum(principal,I),N),first,'money',u==='payment');
  }else{
-  explain('Find the periodic rate','i = '+pct(rate)+' ÷ '+fmt(p)+' ≈ '+pct(i));
-  if(structure==='annuity')explain('Calculate the level payment',i?'A = '+money(P)+' × '+pct(i)+' ÷ [1 − (1 + '+pct(i)+')^(−'+fmt(n)+')] ≈ '+money(first):money(P)+' ÷ '+fmt(n)+' ≈ '+money(first));
-  else if(structure==='equal_principal')explain('Calculate the first payment','A₁ = '+money(P)+' ÷ '+fmt(n)+' + '+money(P)+' × '+pct(i)+' ≈ '+money(first)+'. Interest falls with the outstanding balance.');
-  else explain('Calculate the balloon payment','Each period earns '+money(P*i)+' in interest. The final payment includes the principal, giving '+money(row(n)[1])+'.');
-  explain('Sum the interest','Total payments − principal = '+money(total)+' − '+money(P)+' ≈ '+money(interest));
+  if(level)line('Find the regular payment',i?'Each payment covers interest and part of the principal.':'At zero interest, divide the principal evenly.',A,i?frac(mul(principal,periodic),levelDenom):frac(principal,N),first,'money',u==='payment');
+  else if(!balloon){
+   const part=amount('Q',P/n);
+   line('Find the principal per payment','The same amount of principal is repaid each period.',part,frac(principal,N),P/n,'money');
+   line('Calculate the first payment','Add the first interest charge to the principal portion.',firstPayment,sum(part,mul(principal,periodic)),first,'money',u==='payment');
+  }else{
+   if(n>1)line('Calculate the interest payment','Only interest is due until the final payment.',firstPayment,mul(principal,periodic),first,'money',u==='payment');
+   line('Find the balloon payment','The final payment includes the entire principal.',indexed('A','n',row(n)[1]),mul(principal,par(sum(one,periodic))),row(n)[1],'money',u==='payment'&&n===1);
+  }
+  const interestExpr=level?sub(mul(A,N),principal):balloon?mul(principal,periodic,N):mul(principal,periodic,frac(sum(N,one),literal(2)));
+  line('Calculate total interest',level?'Deduct principal from the sum of the payments.':balloon?'Interest applies to the full principal each period.':'The interest charges form an arithmetic sequence.',I,interestExpr,interest,'money');
  }
- if(!direct)explain('Include the upfront equity','Total cost = '+money(E)+' + '+money(total)+' ≈ '+money(cost));
+ line('Find total repayments','Add the principal and all interest charges.',T,sum(principal,I),total,'money');
+ if(!direct)line('Include the upfront equity','This is the total purchase cost before fees.',indexed('C','T',cost),sum(equity,T),cost,'money');
+ done();
 }
 function update(){
  const config=describe();invalidId='';page=0;
@@ -757,5 +924,3 @@ update();
 </script>
 </body>
 </html>
-
-
